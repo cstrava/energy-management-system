@@ -1,5 +1,8 @@
+
 package com.ds.device.service;
 
+import com.ds.device.dto.DeviceRequestDTO;
+import com.ds.device.dto.DeviceResponseDTO;
 import com.ds.device.entity.Device;
 import com.ds.device.repository.DeviceRepository;
 import org.springframework.stereotype.Service;
@@ -17,35 +20,71 @@ public class DeviceService {
         this.deviceRepository = deviceRepository;
     }
 
-    public List<Device> getAllDevices() {
-        return deviceRepository.findAll();
+    private DeviceResponseDTO toResponseDTO(Device device) {
+        return new DeviceResponseDTO(
+                device.getId(),
+                device.getName(),
+                device.getDescription(),
+                device.getMaximumConsumption(),
+                device.getUserId()
+        );
     }
 
-    public Optional<Device> getDeviceById(UUID id) {
-        return deviceRepository.findById(id);
+    public List<DeviceResponseDTO> getAllDevices() {
+        return deviceRepository.findAll()
+                .stream()
+                .map(this::toResponseDTO)
+                .toList();
     }
 
-    public List<Device> getDevicesByUserId(UUID userId) {
-        return deviceRepository.findByUserId(userId);
+    public Optional<DeviceResponseDTO> getDeviceById(UUID id) {
+        return deviceRepository.findById(id)
+                .map(this::toResponseDTO);
     }
 
-    public Device createDevice(Device device) {
-        return deviceRepository.save(device);
+    public List<DeviceResponseDTO> getDevicesByUserId(UUID userId) {
+        return deviceRepository.findByUserId(userId)
+                .stream()
+                .map(this::toResponseDTO)
+                .toList();
     }
 
-    public Optional<Device> updateDevice(UUID id, Device updatedDevice) {
+    public DeviceResponseDTO createDevice(DeviceRequestDTO request) {
+
+        Device device = new Device(
+                request.name(),
+                request.description(),
+                request.maximumConsumption(),
+                request.userId()
+        );
+
+        Device savedDevice = deviceRepository.save(device);
+
+        return toResponseDTO(savedDevice);
+    }
+
+    public Optional<DeviceResponseDTO> updateDevice(
+            UUID id,
+            DeviceRequestDTO request) {
+
         return deviceRepository.findById(id)
                 .map(device -> {
-                    device.setName(updatedDevice.getName());
-                    device.setDescription(updatedDevice.getDescription());
-                    device.setMaximumConsumption(updatedDevice.getMaximumConsumption());
-                    device.setUserId(updatedDevice.getUserId());
 
-                    return deviceRepository.save(device);
+                    device.setName(request.name());
+                    device.setDescription(request.description());
+                    device.setMaximumConsumption(
+                            request.maximumConsumption()
+                    );
+                    device.setUserId(request.userId());
+
+                    Device savedDevice = deviceRepository.save(device);
+
+                    return toResponseDTO(savedDevice);
                 });
     }
 
     public boolean deleteDevice(UUID id) {
+
         if (!deviceRepository.existsById(id)) {
             return false;
         }

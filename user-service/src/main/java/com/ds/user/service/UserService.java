@@ -1,5 +1,7 @@
 package com.ds.user.service;
 
+import com.ds.user.dto.UserRequestDTO;
+import com.ds.user.dto.UserResponseDTO;
 import com.ds.user.entity.User;
 import com.ds.user.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -17,31 +19,61 @@ public class UserService {
         this.userRepository = userRepository;
     }
 
-    public List<User> getAllUsers() {
-        return userRepository.findAll();
+    private UserResponseDTO toResponseDTO(User user) {
+        return new UserResponseDTO(
+                user.getId(),
+                user.getUsername(),
+                user.getName(),
+                user.getRole()
+        );
     }
 
-    public Optional<User> getUserById(UUID id) {
-        return userRepository.findById(id);
+    public List<UserResponseDTO> getAllUsers() {
+        return userRepository.findAll()
+                .stream()
+                .map(this::toResponseDTO)
+                .toList();
     }
 
-    public User createUser(User user) {
-        return userRepository.save(user);
+    public Optional<UserResponseDTO> getUserById(UUID id) {
+        return userRepository.findById(id)
+                .map(this::toResponseDTO);
     }
 
-    public Optional<User> updateUser(UUID id, User updatedUser) {
+    public UserResponseDTO createUser(UserRequestDTO request) {
+
+        User user = new User(
+                request.username(),
+                request.password(),
+                request.name(),
+                request.role()
+        );
+
+        User savedUser = userRepository.save(user);
+
+        return toResponseDTO(savedUser);
+    }
+
+    public Optional<UserResponseDTO> updateUser(
+            UUID id,
+            UserRequestDTO request) {
+
         return userRepository.findById(id)
                 .map(user -> {
-                    user.setUsername(updatedUser.getUsername());
-                    user.setPassword(updatedUser.getPassword());
-                    user.setName(updatedUser.getName());
-                    user.setRole(updatedUser.getRole());
 
-                    return userRepository.save(user);
+                    user.setUsername(request.username());
+                    user.setPassword(request.password());
+                    user.setName(request.name());
+                    user.setRole(request.role());
+
+                    User savedUser = userRepository.save(user);
+
+                    return toResponseDTO(savedUser);
                 });
     }
 
     public boolean deleteUser(UUID id) {
+
         if (!userRepository.existsById(id)) {
             return false;
         }

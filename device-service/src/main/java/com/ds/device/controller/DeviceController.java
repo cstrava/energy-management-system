@@ -1,6 +1,8 @@
+
 package com.ds.device.controller;
 
-import com.ds.device.entity.Device;
+import com.ds.device.dto.DeviceRequestDTO;
+import com.ds.device.dto.DeviceResponseDTO;
 import com.ds.device.service.DeviceService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,39 +21,48 @@ public class DeviceController {
     }
 
     @GetMapping
-    public List<Device> getAllDevices() {
+    public List<DeviceResponseDTO> getAllDevices(
+            @RequestParam(required = false) UUID userId) {
+
+        if (userId != null) {
+            return deviceService.getDevicesByUserId(userId);
+        }
+
         return deviceService.getAllDevices();
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Device> getDeviceById(@PathVariable UUID id) {
+    public ResponseEntity<DeviceResponseDTO> getDeviceById(
+            @PathVariable UUID id) {
+
         return deviceService.getDeviceById(id)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @GetMapping("/user/{userId}")
-    public List<Device> getDevicesByUserId(@PathVariable UUID userId) {
-        return deviceService.getDevicesByUserId(userId);
-    }
-
     @PostMapping
-    public Device createDevice(@RequestBody Device device) {
-        return deviceService.createDevice(device);
+    public ResponseEntity<DeviceResponseDTO> createDevice(
+            @RequestBody DeviceRequestDTO request) {
+
+        DeviceResponseDTO createdDevice =
+                deviceService.createDevice(request);
+
+        return ResponseEntity.ok(createdDevice);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Device> updateDevice(
+    public ResponseEntity<DeviceResponseDTO> updateDevice(
             @PathVariable UUID id,
-            @RequestBody Device updatedDevice) {
+            @RequestBody DeviceRequestDTO request) {
 
-        return deviceService.updateDevice(id, updatedDevice)
+        return deviceService.updateDevice(id, request)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteDevice(@PathVariable UUID id) {
+    public ResponseEntity<Void> deleteDevice(
+            @PathVariable UUID id) {
 
         boolean deleted = deviceService.deleteDevice(id);
 
