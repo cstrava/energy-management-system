@@ -5,6 +5,7 @@ import com.ds.user.dto.UserResponseDTO;
 import com.ds.user.entity.User;
 import com.ds.user.repository.UserRepository;
 import org.springframework.stereotype.Service;
+import com.ds.user.dto.UserProfileRequestDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -81,4 +82,19 @@ public class UserService {
         userRepository.deleteById(id);
         return true;
     }
+
+    public UserResponseDTO createClientProfile(
+            UserProfileRequestDTO request) {
+
+        User user = new User();
+
+        user.setUsername(request.username());
+        user.setName(request.name());
+        user.setRole("CLIENT");
+
+        User savedUser = userRepository.save(user);
+
+        return toResponseDTO(savedUser);
+    }
+
 }

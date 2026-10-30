@@ -4,8 +4,13 @@ package com.ds.device.controller;
 import com.ds.device.dto.DeviceRequestDTO;
 import com.ds.device.dto.DeviceResponseDTO;
 import com.ds.device.service.DeviceService;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
@@ -22,21 +27,46 @@ public class DeviceController {
 
     @GetMapping
     public List<DeviceResponseDTO> getAllDevices(
-            @RequestParam(required = false) UUID userId) {
+            @RequestParam(required = false) UUID userId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        if (userId != null) {
-            return deviceService.getDevicesByUserId(userId);
+        if (isAdmin(jwt)) {
+            if (userId != null) {
+                return deviceService.getDevicesByUserId(userId);
+            }
+
+            return deviceService.getAllDevices();
         }
 
-        return deviceService.getAllDevices();
+        // CLIENT: ignoram filtrul userId transmis de client.
+        // Folosim exclusiv UUID-ul din JWT.
+        UUID currentUserId = UUID.fromString(jwt.getSubject());
+
+        return deviceService.getDevicesByUserId(currentUserId);
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<DeviceResponseDTO> getDeviceById(
-            @PathVariable UUID id) {
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) {
 
         return deviceService.getDeviceById(id)
-                .map(ResponseEntity::ok)
+                .map(device -> {
+
+                    if (!isAdmin(jwt)) {
+                        UUID currentUserId =
+                                UUID.fromString(jwt.getSubject());
+
+                        if (!currentUserId.equals(device.userId())) {
+                            throw new ResponseStatusException(
+                                    HttpStatus.FORBIDDEN,
+                                    "You cannot access this device"
+                            );
+                        }
+                    }
+
+                    return ResponseEntity.ok(device);
+                })
                 .orElse(ResponseEntity.notFound().build());
     }
 
@@ -71,5 +101,9 @@ public class DeviceController {
         }
 
         return ResponseEntity.noContent().build();
+    }
+
+    private boolean isAdmin(Jwt jwt) {
+        return "ADMIN".equals(jwt.getClaimAsString("role"));
     }
 }

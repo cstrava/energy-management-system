@@ -24,6 +24,20 @@ services:
     networks:
       - energy-network
 
+  auth-db:
+    image: postgres:17
+    container_name: auth-db
+    environment:
+      POSTGRES_DB: credentials_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    networks:
+      - energy-network
+
   user-service:
     build:
       context: ./user-service
@@ -35,6 +49,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://user-db:5432/users_db
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
     networks:
       - energy-network
     labels:
@@ -54,6 +69,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://device-db:5432/devices_db
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
     networks:
       - energy-network
     labels:
@@ -61,6 +77,26 @@ services:
       - "traefik.http.routers.devices.rule=PathPrefix(`/devices`)"
       - "traefik.http.routers.devices.entrypoints=web"
       - "traefik.http.services.devices.loadbalancer.server.port=8081"
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    depends_on:
+      - auth-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://auth-db:5432/credentials_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - energy-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.auth.rule=PathPrefix(`/auth`)"
+      - "traefik.http.routers.auth.entrypoints=web"
+      - "traefik.http.services.auth.loadbalancer.server.port=8082"
 
   reverse-proxy:
     image: traefik:v3.6
@@ -72,7 +108,7 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.web.address=:80"
     ports:
-      - "80:80"
+      - "8085:80"
       - "8088:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -85,3 +121,4 @@ networks:
 volumes:
   user-db-data:
   device-db-data:
+  auth-db-data:
