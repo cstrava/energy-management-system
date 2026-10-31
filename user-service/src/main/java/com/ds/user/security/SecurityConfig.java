@@ -60,7 +60,9 @@ public class SecurityConfig {
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             String role = jwt.getClaimAsString("role");
 
-            if (!"ADMIN".equals(role) && !"CLIENT".equals(role)) {
+            if (!"ADMIN".equals(role)
+                    && !"CLIENT".equals(role)
+                    && !"SERVICE".equals(role)) {
                 return List.of();
             }
 
@@ -83,16 +85,23 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(
                                 SessionCreationPolicy.STATELESS
                         ))
+
                 .authorizeHttpRequests(auth -> auth
 
-                        .requestMatchers("/users")
-                        .hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.POST, "/users/internal/profiles"
+                        )
+                        .hasRole("SERVICE")
 
-                        .requestMatchers("/users/**")
+                        .requestMatchers("/users/internal/**")
+                        .denyAll()
+
+                        .requestMatchers("/users", "/users/**")
                         .hasRole("ADMIN")
 
                         .anyRequest().authenticated()
                 )
+
                 .oauth2ResourceServer(oauth ->
                         oauth.jwt(jwt ->
                                 jwt.jwtAuthenticationConverter(converter)

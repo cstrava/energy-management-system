@@ -1,11 +1,13 @@
+
 package com.ds.user.service;
 
 import com.ds.user.dto.UserRequestDTO;
 import com.ds.user.dto.UserResponseDTO;
+import com.ds.user.dto.UserProfileRequestDTO;
 import com.ds.user.entity.User;
 import com.ds.user.repository.UserRepository;
+
 import org.springframework.stereotype.Service;
-import com.ds.user.dto.UserProfileRequestDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -45,7 +47,6 @@ public class UserService {
 
         User user = new User(
                 request.username(),
-                request.password(),
                 request.name(),
                 request.role()
         );
@@ -63,7 +64,6 @@ public class UserService {
                 .map(user -> {
 
                     user.setUsername(request.username());
-                    user.setPassword(request.password());
                     user.setName(request.name());
                     user.setRole(request.role());
 
@@ -88,6 +88,7 @@ public class UserService {
 
         User user = new User();
 
+        user.setId(request.userId());
         user.setUsername(request.username());
         user.setName(request.name());
         user.setRole("CLIENT");
@@ -96,5 +97,4 @@ public class UserService {
 
         return toResponseDTO(savedUser);
     }
-
 }

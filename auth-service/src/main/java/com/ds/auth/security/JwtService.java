@@ -56,4 +56,27 @@ public class JwtService {
                 JwtEncoderParameters.from(header, claims)
         ).getTokenValue();
     }
+
+    public String generateServiceToken() {
+
+        Instant now = Instant.now();
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("energy-management-auth")
+                .issuedAt(now)
+                .expiresAt(now.plus(2, ChronoUnit.MINUTES))
+                .subject("auth-service")
+                .audience(java.util.List.of("user-service"))
+                .claim("role", "SERVICE")
+                .build();
+
+        JwsHeader header = JwsHeader
+                .with(MacAlgorithm.HS256)
+                .build();
+
+        return jwtEncoder.encode(
+                JwtEncoderParameters.from(header, claims)
+        ).getTokenValue();
+    }
+
 }

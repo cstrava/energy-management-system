@@ -1,3 +1,4 @@
+
 package com.ds.user.entity;
 
 import jakarta.persistence.*;
@@ -8,14 +9,10 @@ import java.util.UUID;
 public class User {
 
     @Id
-    @GeneratedValue
     private UUID id;
 
     @Column(nullable = false, unique = true)
     private String username;
-
-    @Column(nullable = false)
-    private String password;
 
     private String name;
 
@@ -24,9 +21,9 @@ public class User {
     public User() {
     }
 
-    public User(String username, String password, String name, String role) {
+    public User(String username, String name, String role) {
+        this.id = UUID.randomUUID();
         this.username = username;
-        this.password = password;
         this.name = name;
         this.role = role;
     }
@@ -45,14 +42,6 @@ public class User {
 
     public void setUsername(String username) {
         this.username = username;
-    }
-
-    public String getPassword() {
-        return password;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
     }
 
     public String getName() {

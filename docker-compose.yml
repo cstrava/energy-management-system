@@ -90,6 +90,7 @@ services:
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       APP_JWT_SECRET: ${JWT_SECRET}
+      USER_SERVICE_URL: http://user-service:8080
     networks:
       - energy-network
     labels:
