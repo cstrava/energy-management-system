@@ -57,7 +57,19 @@ public class JwtService {
         ).getTokenValue();
     }
 
+
     public String generateServiceToken() {
+        return generateServiceToken("user-service");
+    }
+
+    public String generateServiceToken(String audience) {
+
+        if (!"user-service".equals(audience)
+                && !"device-service".equals(audience)) {
+            throw new IllegalArgumentException(
+                    "Invalid service audience"
+            );
+        }
 
         Instant now = Instant.now();
 
@@ -66,7 +78,7 @@ public class JwtService {
                 .issuedAt(now)
                 .expiresAt(now.plus(2, ChronoUnit.MINUTES))
                 .subject("auth-service")
-                .audience(java.util.List.of("user-service"))
+                .audience(java.util.List.of(audience))
                 .claim("role", "SERVICE")
                 .build();
 

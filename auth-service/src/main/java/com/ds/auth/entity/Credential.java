@@ -24,6 +24,17 @@ public class Credential {
     @Column(nullable = false)
     private String role;
 
+    @Column(nullable = false)
+    private boolean pendingDelete = false;
+
+    public boolean isPendingDelete() {
+        return pendingDelete;
+    }
+
+    public void setPendingDelete(boolean pendingDelete) {
+        this.pendingDelete = pendingDelete;
+    }
+
     public Credential() {}
 
     public Credential(UUID userId, String username,

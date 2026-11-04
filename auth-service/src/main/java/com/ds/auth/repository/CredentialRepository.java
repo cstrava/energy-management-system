@@ -12,6 +12,8 @@ public interface CredentialRepository
 
     Optional<Credential> findByUsername(String username);
 
+    Optional<Credential> findByUserId(UUID userId);
+
     boolean existsByUsername(String username);
 
     boolean existsByUserId(UUID userId);

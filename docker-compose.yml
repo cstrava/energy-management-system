@@ -54,7 +54,8 @@ services:
       - energy-network
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.users.rule=PathPrefix(`/users`)"
+      - "traefik.http.routers.users.rule=Method(`GET`) && (Path(`/users`) || PathRegexp(`^/users/[^/]+$`))"
+      - "traefik.http.routers.users.middlewares=admin-check"
       - "traefik.http.routers.users.entrypoints=web"
       - "traefik.http.services.users.loadbalancer.server.port=8080"
 
@@ -66,6 +67,7 @@ services:
     depends_on:
       - device-db
     environment:
+      USER_SERVICE_URL: http://user-service:8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://device-db:5432/devices_db
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -74,7 +76,13 @@ services:
       - energy-network
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.devices.rule=PathPrefix(`/devices`)"
+      - "traefik.http.routers.devices.rule=(Path(`/devices`) || PathRegexp(`^/devices/[^/]+$`))"
+      - "traefik.http.routers.devices.middlewares=admin-check"
+      - "traefik.http.routers.devices-read.rule=Method(`GET`) && (Path(`/devices`) || PathRegexp(`^/devices/[^/]+$`))"
+      - "traefik.http.routers.devices-read.priority=100"
+      - "traefik.http.routers.devices-read.service=devices"
+      - "traefik.http.routers.devices-read.entrypoints=web"
+      - "traefik.http.routers.devices-read.middlewares=reader-check"
       - "traefik.http.routers.devices.entrypoints=web"
       - "traefik.http.services.devices.loadbalancer.server.port=8081"
 
@@ -91,11 +99,20 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       APP_JWT_SECRET: ${JWT_SECRET}
       USER_SERVICE_URL: http://user-service:8080
+      DEVICE_SERVICE_URL: http://device-service:8081
     networks:
       - energy-network
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.auth.rule=PathPrefix(`/auth`)"
+      - "traefik.http.middlewares.reader-check.forwardauth.address=http://auth-service:8082/internal/gateway/reader"
+      - "traefik.http.middlewares.reader-check.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.middlewares.admin-check.forwardauth.address=http://auth-service:8082/internal/gateway/admin"
+      - "traefik.http.middlewares.admin-check.forwardauth.authRequestHeaders=Authorization"
+      - "traefik.http.routers.auth.rule=PathPrefix(`/auth/admin/`)"
+      - "traefik.http.routers.auth.middlewares=admin-check"
+      - "traefik.http.routers.auth-public.rule=Method(`POST`) && (Path(`/auth/login`) || Path(`/auth/register`))"
+      - "traefik.http.routers.auth-public.entrypoints=web"
+      - "traefik.http.routers.auth-public.service=auth"
       - "traefik.http.routers.auth.entrypoints=web"
       - "traefik.http.services.auth.loadbalancer.server.port=8082"
 

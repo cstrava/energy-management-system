@@ -13,6 +13,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ds.user.dto.UserProfileUpdateDTO;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
 @Service
 public class UserService {
 
@@ -97,4 +101,50 @@ public class UserService {
 
         return toResponseDTO(savedUser);
     }
+
+
+    public UserResponseDTO updateClientProfile(
+            UUID id,
+            UserProfileUpdateDTO request) {
+
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "User not found"
+                ));
+
+        if (!"CLIENT".equals(user.getRole())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only CLIENT profiles can be edited"
+            );
+        }
+
+        user.setUsername(request.username());
+        user.setName(request.name());
+
+        User savedUser = userRepository.saveAndFlush(user);
+
+        return toResponseDTO(savedUser);
+    }
+
+    public void deleteClientProfile(UUID userId) {
+
+        User user = userRepository.findById(userId)
+                .orElse(null);
+
+        if (user == null) {
+            return;
+        }
+
+        if (!"CLIENT".equals(user.getRole())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only CLIENT profiles can be deleted"
+            );
+        }
+
+        userRepository.delete(user);
+    }
+
 }

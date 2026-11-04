@@ -58,6 +58,7 @@ public class SecurityConfig {
                 new JwtAuthenticationConverter();
 
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+
             String role = jwt.getClaimAsString("role");
 
             if (!"ADMIN".equals(role)
@@ -85,15 +86,53 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(
                                 SessionCreationPolicy.STATELESS
                         ))
-
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(
-                                HttpMethod.POST, "/users/internal/profiles"
+                                HttpMethod.POST,
+                                "/users/internal/profiles"
+                        )
+                        .hasRole("SERVICE")
+
+                        .requestMatchers(
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**"
+                        )
+                        .permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/users/internal/profiles/*"
+                        )
+                        .hasRole("SERVICE")
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/users/internal/profiles/*"
                         )
                         .hasRole("SERVICE")
 
                         .requestMatchers("/users/internal/**")
+                        .denyAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/users"
+                        )
+                        .denyAll()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/users/*"
+                        )
+                        .denyAll()
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/users/*"
+                        )
                         .denyAll()
 
                         .requestMatchers("/users", "/users/**")
@@ -101,7 +140,6 @@ public class SecurityConfig {
 
                         .anyRequest().authenticated()
                 )
-
                 .oauth2ResourceServer(oauth ->
                         oauth.jwt(jwt ->
                                 jwt.jwtAuthenticationConverter(converter)

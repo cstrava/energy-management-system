@@ -6,6 +6,7 @@ import com.ds.device.dto.DeviceResponseDTO;
 import com.ds.device.entity.Device;
 import com.ds.device.repository.DeviceRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +17,10 @@ public class DeviceService {
 
     private final DeviceRepository deviceRepository;
 
-    public DeviceService(DeviceRepository deviceRepository) {
+    private final OwnerLookup ownerLookup;
+
+    public DeviceService(DeviceRepository deviceRepository, OwnerLookup ownerLookup) {
+        this.ownerLookup = ownerLookup;
         this.deviceRepository = deviceRepository;
     }
 
@@ -49,7 +53,8 @@ public class DeviceService {
                 .toList();
     }
 
-    public DeviceResponseDTO createDevice(DeviceRequestDTO request) {
+    public DeviceResponseDTO createDevice(DeviceRequestDTO request, String token) {
+        ownerLookup.requireExisting(request.userId(), token);
 
         Device device = new Device(
                 request.name(),
@@ -65,11 +70,13 @@ public class DeviceService {
 
     public Optional<DeviceResponseDTO> updateDevice(
             UUID id,
-            DeviceRequestDTO request) {
+            DeviceRequestDTO request,
+            String token) {
 
         return deviceRepository.findById(id)
                 .map(device -> {
 
+                    ownerLookup.requireExisting(request.userId(), token);
                     device.setName(request.name());
                     device.setDescription(request.description());
                     device.setMaximumConsumption(
@@ -92,4 +99,11 @@ public class DeviceService {
         deviceRepository.deleteById(id);
         return true;
     }
+
+    @Transactional
+    public int unassignDevicesByUserId(UUID userId) {
+        return deviceRepository.unassignDevicesByUserId(userId);
+    }
+
+
 }

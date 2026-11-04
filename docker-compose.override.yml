@@ -1,0 +1,25 @@
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: energy-frontend
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      - reverse-proxy
+    networks:
+      - energy-network
+
+  user-service:
+    ports:
+      - "127.0.0.1:8090:8080"
+
+  device-service:
+    ports:
+      - "127.0.0.1:8091:8081"
+
+  auth-service:
+    ports:
+      - "127.0.0.1:8092:8082"
