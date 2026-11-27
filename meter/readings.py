@@ -19,5 +19,5 @@ def reading(body):
         if timestamp.utcoffset() is None:
             raise ValueError("Expected a timestamp offset")
         return timestamp.astimezone(timezone.utc), device_id, Decimal(value)
-    except (KeyError, ValueError, TypeError, ArithmeticError) as error:
+    except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError) as error:
         raise InvalidMessage("Invalid reading") from error
