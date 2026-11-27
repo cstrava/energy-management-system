@@ -1,0 +1,274 @@
+version: '3.8'
+services:
+  user-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: users_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - user-db-data:/var/lib/postgresql/data
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  device-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: devices_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - device-db-data:/var/lib/postgresql/data
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  auth-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: credentials_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - auth-db-data:/var/lib/postgresql/data
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  user-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/user-service:${EMS_IMAGE_TAG:-latest}
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      SPRING_DATASOURCE_URL: jdbc:postgresql://user-db:5432/users_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.routers.users.rule: Method(`GET`) && (Path(`/users`) || PathRegexp(`^/users/[^/]+$$`))
+        traefik.http.routers.users.middlewares: admin-check
+        traefik.http.routers.users.entrypoints: web
+        traefik.http.services.users.loadbalancer.server.port: '8080'
+  device-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/device-service:${EMS_IMAGE_TAG:-latest}
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      USER_SERVICE_URL: http://user-service:8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://device-db:5432/devices_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.routers.devices.rule: (Path(`/devices`) || PathRegexp(`^/devices/[^/]+$$`))
+        traefik.http.routers.devices.middlewares: admin-check
+        traefik.http.routers.devices-read.rule: Method(`GET`) && (Path(`/devices`) || PathRegexp(`^/devices/[^/]+$$`))
+        traefik.http.routers.devices-read.priority: '100'
+        traefik.http.routers.devices-read.service: devices
+        traefik.http.routers.devices-read.entrypoints: web
+        traefik.http.routers.devices-read.middlewares: reader-check
+        traefik.http.routers.devices.entrypoints: web
+        traefik.http.services.devices.loadbalancer.server.port: '8081'
+  auth-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/auth-service:${EMS_IMAGE_TAG:-latest}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://auth-db:5432/credentials_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_JWT_SECRET: ${JWT_SECRET}
+      USER_SERVICE_URL: http://user-service:8080
+      DEVICE_SERVICE_URL: http://device-service:8081
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.middlewares.reader-check.forwardauth.address: http://auth-service:8082/internal/gateway/reader
+        traefik.http.middlewares.reader-check.forwardauth.authRequestHeaders: Authorization
+        traefik.http.middlewares.admin-check.forwardauth.address: http://auth-service:8082/internal/gateway/admin
+        traefik.http.middlewares.admin-check.forwardauth.authRequestHeaders: Authorization
+        traefik.http.routers.auth.rule: PathPrefix(`/auth/admin/`)
+        traefik.http.routers.auth.middlewares: admin-check
+        traefik.http.routers.auth-public.rule: Method(`POST`) && (Path(`/auth/login`) || Path(`/auth/register`))
+        traefik.http.routers.auth-public.entrypoints: web
+        traefik.http.routers.auth-public.service: auth
+        traefik.http.routers.auth.entrypoints: web
+        traefik.http.services.auth.loadbalancer.server.port: '8082'
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ems}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ems}
+    volumes:
+    - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+    - energy-network
+    ports:
+    - ${RABBITMQ_PORT:-5672}:5672
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  monitoring-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: monitoring_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - monitoring-db-data:/var/lib/postgresql/data
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  monitoring-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: host=monitoring-db dbname=monitoring_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      APP_JWT_SECRET: ${JWT_SECRET}
+      MONITORING_REPLICA: '{{.Task.Slot}}'
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.routers.monitoring.rule: PathPrefix(`/monitoring/`)
+        traefik.http.routers.monitoring.middlewares: reader-check
+        traefik.http.routers.monitoring.entrypoints: web
+        traefik.http.services.monitoring.loadbalancer.server.port: '8080'
+      replicas: 2
+  load-balancer:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/load-balancer:${EMS_IMAGE_TAG:-latest}
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      MONITORING_REPLICAS: '2'
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      replicas: 1
+  support-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: support_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+    - support-db-data:/var/lib/postgresql/data
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+  support-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/support-service:${EMS_IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: host=support-db dbname=support_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      APP_JWT_SECRET: ${JWT_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com}
+      SUPPORT_ALLOWED_ORIGINS: ${SUPPORT_ALLOWED_ORIGINS:-}
+    networks:
+    - energy-network
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      labels:
+        traefik.enable: 'true'
+        traefik.http.routers.support.rule: Path(`/support/ws`)
+        traefik.http.routers.support.entrypoints: web
+        traefik.http.services.support.loadbalancer.server.port: '8080'
+      replicas: 1
+  reverse-proxy:
+    image: traefik:v3.6
+    command:
+    - --providers.swarm=true
+    - --providers.swarm.exposedbydefault=false
+    - --providers.swarm.constraints=Label(`com.docker.stack.namespace`,`${EMS_STACK_NAME:-ems}`)
+    - --entrypoints.web.address=:80
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+    - energy-network
+    ports:
+    - ${GATEWAY_PORT:-8085}:80
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+      placement:
+        constraints:
+        - node.role == manager
+  frontend:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/frontend:${EMS_IMAGE_TAG:-latest}
+    networks:
+    - energy-network
+    ports:
+    - ${FRONTEND_PORT:-5174}:80
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 4s
+networks:
+  energy-network:
+    driver: overlay
+volumes:
+  user-db-data: null
+  device-db-data: null
+  auth-db-data: null
+  rabbitmq-data: null
+  monitoring-db-data: null
+  support-db-data: null

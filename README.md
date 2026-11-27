@@ -81,3 +81,50 @@ The browser prefixes API paths with `/api`. Direct gateway paths are available o
 | `GET /monitoring/devices/{id}/daily?day=YYYY-MM-DD` | Owning client |
 
 The local Swagger ports are 8090 for Users, 8091 for Devices and 8092 for Auth. The monitoring service rejects malformed messages into `monitoring.invalid` and logs accepted readings and duplicates.
+
+## Assignment 3 demo
+
+The `feature/a3-realtime-swarm` branch adds customer support, live consumption alerts and load-balanced meter ingestion. The Assignment 2 demo works on both branches.
+
+For a local Compose run, use `docker compose up -d --build`. When upgrading an existing Assignment 2 Compose deployment, stop its Monitoring consumer first with `docker compose stop monitoring-service`. Then start the new version under the same project name to retain its volumes and any measurements waiting in RabbitMQ.
+
+1. Sign in as a client and an administrator in separate browser profiles. Send a message from **Customer Support**, then select the client's username and ID in **Support Inbox** and reply. Only the assigned conversation receives the reply. Both roles can retrieve the latest 100 messages when rejoining a conversation.
+2. Send “How do I view the chart?” to match a support rule. Send an unmatched question, such as “Could rain interfere with a smart meter?” to exercise the Gemini fallback. With no key or a failed provider request, the client sees an automated availability message and the administrator still receives the original message.
+3. Set a demo device's **Hourly Limit (kWh)** to 0.01. With its client online, run the Assignment 2 simulator command for a UTC hour with no existing readings and select the same date in the chart. The limit alert appears as soon as the hourly total strictly exceeds 0.01 kWh. Run the same command again to check that the alert and chart total are unchanged.
+4. Simulate several distinct device IDs. In Compose, inspect `docker compose logs --tail=50 load-balancer monitoring-service monitoring-replica-2`. In Swarm, inspect `docker service logs "$EMS_STACK_NAME"_load-balancer` and `docker service logs "$EMS_STACK_NAME"_monitoring-service`. Log entries name the selected queue and the consuming replica.
+
+The Assignment 1 `maximumConsumption` field stored a number without a declared unit. It now represents the energy limit for one UTC hour, in kWh. Existing values keep their numerical value. Monitoring stores at most one alert per device and UTC hour, in the same transaction as the reading and aggregate. It publishes the alert from a persistent outbox and uses the current device assignment to check the recipient before WebSocket delivery. Alerts are live while the owner is connected.
+
+Only Load Balancer reads the durable `measurements` queue. SHA-256 of the device UUID selects a stable slot, 1 or 2. Load Balancer publishes to `measurements.ingest.1` or `measurements.ingest.2` with RabbitMQ publisher confirms before acknowledging the original delivery. Both Monitoring tasks share the same PostgreSQL database. In Swarm each task uses its stable `Task.Slot` for the queue name. To change the replica count, update both the Swarm replica count and `MONITORING_REPLICAS`, and drain ingest queues that will be retired before scaling down.
+
+### Gemini configuration
+
+Set `GEMINI_API_KEY` in the local `.env` and recreate Support Service. `GEMINI_MODEL` selects the model and `GEMINI_BASE_URL` defaults to `https://generativelanguage.googleapis.com`. Only Support Service receives the key. It sends the unmatched message text to Gemini, without the account ID or conversation history. [Gemini generateContent API](https://ai.google.dev/api/generate-content)
+
+```bash
+docker compose up -d --no-deps --force-recreate support-service
+```
+
+### Deploy to Docker Swarm
+
+On a single Docker Engine, initialize Swarm once with `docker swarm init` if it is inactive. Use the same `.env` format as Compose and pick free published ports if Compose is still running.
+
+```bash
+set -a
+source .env
+set +a
+export EMS_STACK_NAME=ems
+export EMS_IMAGE_PREFIX=ems-local
+export EMS_IMAGE_TAG=latest
+export GATEWAY_PORT=8085 FRONTEND_PORT=5174 RABBITMQ_PORT=5672
+
+docker compose build
+docker stack config --compose-file docker-stack.yml >/dev/null
+docker stack deploy --resolve-image never --compose-file docker-stack.yml "$EMS_STACK_NAME"
+docker stack services "$EMS_STACK_NAME"
+docker service ps "$EMS_STACK_NAME"_monitoring-service
+```
+
+Open the frontend at `http://127.0.0.1:5174` for the default local ports. Traefik routes both HTTP and WebSocket upgrades. The simulator uses the Swarm node address and `RABBITMQ_PORT`. Swarm's ingress publishes ports on all participating nodes, so restrict these ports to your demo network. PostgreSQL ports stay on the overlay network. For the first administrator on fresh Swarm volumes, use the same SQL as in the Compose instructions. Run it with `docker exec -i <database-task-container> psql ...` on the node hosting the database task.
+
+For a multi-node deployment, use a registry reachable by every node and set `EMS_IMAGE_PREFIX` to that registry and namespace. Build with `docker compose build` and publish the application images with `docker compose push`, then deploy with `--with-registry-auth` for a private registry. You can also distribute the exact image tags to every node with `docker image save` and `docker image load`, then keep `--resolve-image never`. Keep local database and RabbitMQ volumes on one chosen storage node. Label that node and export `EMS_STORAGE_CONSTRAINT='node.labels.ems.storage == true'` before deployment. The default placement works on a single manager. `docker stack rm "$EMS_STACK_NAME"` removes services and retains named volumes. [Docker stack deployment](https://docs.docker.com/engine/swarm/stack-deploy/)
