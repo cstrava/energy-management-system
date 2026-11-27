@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import time
+from functools import partial
 
 import pika
 
@@ -44,11 +45,11 @@ def consume(setup, process, *, quarantine=None):
                     queue(channel, quarantine)
                     channel.confirm_delivery()
 
-                def receive(channel, delivery, properties, body):
+                def receive(name, channel, delivery, properties, body):
                     try:
-                        process(channel, delivery.routing_key, body)
+                        process(channel, name, body)
                     except InvalidMessage as error:
-                        logging.warning("Invalid message from %s: %s", delivery.routing_key, error)
+                        logging.warning("Invalid message from %s: %s", name, error)
                         if quarantine:
                             channel.basic_publish(
                                 exchange="", routing_key=quarantine, body=body,
@@ -57,7 +58,7 @@ def consume(setup, process, *, quarantine=None):
                     channel.basic_ack(delivery.delivery_tag)
 
                 for name in names:
-                    channel.basic_consume(queue=name, on_message_callback=receive)
+                    channel.basic_consume(queue=name, on_message_callback=partial(receive, name))
                 channel.start_consuming()
         except Exception:
             logging.exception("Consumer will reconnect")

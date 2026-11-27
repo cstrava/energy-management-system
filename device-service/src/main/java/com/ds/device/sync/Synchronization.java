@@ -93,11 +93,16 @@ public class Synchronization implements ApplicationRunner {
             }
             String payload = new String(delivery.getBody(), StandardCharsets.UTF_8);
             database.update("""
-                    INSERT INTO known_users (id, revision, deleted)
-                    SELECT (data->>'id')::uuid, (data->>'revision')::bigint, (data->>'deleted')::boolean
-                    FROM (SELECT ?::jsonb AS data) event
-                    ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, deleted = excluded.deleted
-                    WHERE known_users.revision < excluded.revision
+                    WITH changed AS (
+                        INSERT INTO known_users (id, revision, deleted)
+                        SELECT (data->>'id')::uuid, (data->>'revision')::bigint, (data->>'deleted')::boolean
+                        FROM (SELECT ?::jsonb AS data) event
+                        ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, deleted = excluded.deleted
+                        WHERE known_users.revision < excluded.revision
+                        RETURNING id, deleted
+                    )
+                    UPDATE devices SET user_id = NULL
+                    FROM changed WHERE changed.deleted AND devices.user_id = changed.id
                     """, payload);
             channel.basicAck(delivery.getEnvelope().getDeliveryTag(), false);
         }
