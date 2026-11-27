@@ -36,6 +36,7 @@ services:
       - energy-network
 
   user-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/user-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: ./user-service
       dockerfile: Dockerfile
@@ -58,6 +59,7 @@ services:
       - "traefik.http.services.users.loadbalancer.server.port=8080"
 
   device-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/device-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: ./device-service
       dockerfile: Dockerfile
@@ -86,6 +88,7 @@ services:
       - "traefik.http.services.devices.loadbalancer.server.port=8081"
 
   auth-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/auth-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: ./auth-service
       dockerfile: Dockerfile
@@ -141,6 +144,7 @@ services:
       - energy-network
 
   monitoring-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: monitoring-service/Dockerfile
@@ -152,6 +156,7 @@ services:
       DATABASE_URL: "host=monitoring-db dbname=monitoring_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5"
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       APP_JWT_SECRET: ${JWT_SECRET}
+      MONITORING_REPLICA: "1"
     networks:
       - energy-network
     labels:
@@ -160,6 +165,70 @@ services:
       - "traefik.http.routers.monitoring.middlewares=reader-check"
       - "traefik.http.routers.monitoring.entrypoints=web"
       - "traefik.http.services.monitoring.loadbalancer.server.port=8080"
+
+  monitoring-replica-2:
+    pull_policy: never
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
+    restart: on-failure
+    depends_on:
+      - monitoring-service
+    environment:
+      DATABASE_URL: "host=monitoring-db dbname=monitoring_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5"
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      APP_JWT_SECRET: ${JWT_SECRET}
+      MONITORING_REPLICA: "2"
+    networks:
+      - energy-network
+
+  load-balancer:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/load-balancer:${EMS_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: load-balancer/Dockerfile
+    restart: on-failure
+    depends_on:
+      - rabbitmq
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      MONITORING_REPLICAS: "2"
+    networks:
+      - energy-network
+
+  support-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: support_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - support-db-data:/var/lib/postgresql/data
+    networks:
+      - energy-network
+
+  support-service:
+    image: ${EMS_IMAGE_PREFIX:-ems-local}/support-service:${EMS_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: support-service/Dockerfile
+    restart: on-failure
+    depends_on:
+      - support-db
+      - rabbitmq
+    environment:
+      DATABASE_URL: "host=support-db dbname=support_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5"
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      APP_JWT_SECRET: ${JWT_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com}
+      SUPPORT_ALLOWED_ORIGINS: ${SUPPORT_ALLOWED_ORIGINS:-}
+    networks:
+      - energy-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.support.rule=Path(`/support/ws`)"
+      - "traefik.http.routers.support.entrypoints=web"
+      - "traefik.http.services.support.loadbalancer.server.port=8080"
 
   reverse-proxy:
     image: traefik:v3.6
@@ -187,3 +256,4 @@ volumes:
   auth-db-data:
   rabbitmq-data:
   monitoring-db-data:
+  support-db-data:

@@ -13,6 +13,7 @@ import {
 
 import { getDevices, deleteDevice } from '../api/devices';
 import { logoutUser } from '../api/auth';
+import SupportPanel from '../components/SupportPanel';
 
 import DeviceForm from '../components/DeviceForm';
 import UserForm from '../components/UserForm';
@@ -322,7 +323,7 @@ export default function AdminDashboard() {
                     <tr>
                       <th>Name</th>
                       <th>Description</th>
-                      <th>Max Consumption</th>
+                      <th>Hourly Limit (kWh)</th>
                       <th>Owner</th>
                       <th>Actions</th>
                     </tr>
@@ -392,6 +393,7 @@ export default function AdminDashboard() {
           </>
         )}
 
+        <SupportPanel admin />
       </main>
     </div>
   );

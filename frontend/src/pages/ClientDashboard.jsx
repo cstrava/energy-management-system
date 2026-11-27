@@ -12,6 +12,7 @@ import {
 import DailyConsumption from '../components/DailyConsumption';
 import { getDevices } from '../api/devices';
 import { logoutUser } from '../api/auth';
+import SupportPanel from '../components/SupportPanel';
 
 export default function ClientDashboard() {
   const navigate = useNavigate();
@@ -108,7 +109,7 @@ export default function ClientDashboard() {
               <Zap size={23} />
             </div>
             <div>
-              <p>Combined Maximum Consumption</p>
+              <p>Combined Hourly Limit (kWh)</p>
               <h2>{totalConsumption.toLocaleString()}</h2>
             </div>
           </div>
@@ -139,7 +140,7 @@ export default function ClientDashboard() {
                   <tr>
                     <th>Device Name</th>
                     <th>Description</th>
-                    <th>Maximum Consumption</th>
+                    <th>Hourly Limit (kWh)</th>
                   </tr>
                 </thead>
 
@@ -165,6 +166,7 @@ export default function ClientDashboard() {
           </section>
         )}
         <DailyConsumption devices={devices} refreshKey={refreshKey} />
+        <SupportPanel />
       </main>
     </div>
   );

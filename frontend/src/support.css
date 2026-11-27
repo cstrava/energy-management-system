@@ -1,0 +1,91 @@
+.support-section {
+  margin-top: 24px;
+}
+
+.support-section .section-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-messages {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 100px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 16px 24px;
+  background: #f8fafc;
+}
+
+.support-message {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+
+.support-message span {
+  white-space: pre-wrap;
+}
+
+.support-form {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  padding: 16px 24px;
+}
+
+.support-form label {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.support-form textarea {
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.support-error {
+  margin: 0 24px 16px;
+}
+
+.consumption-alerts:not(:empty) {
+  margin-top: 24px;
+  display: grid;
+  gap: 8px;
+}
+
+.consumption-alert {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.consumption-alert p {
+  margin: 4px 0 0;
+}
+
+.consumption-alert button {
+  background: white;
+  color: inherit;
+  border: 1px solid #f59e0b;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}

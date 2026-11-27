@@ -44,7 +44,7 @@ export default function DeviceForm({ users, device = null, onCreated }) {
     const consumption = Number(form.maximumConsumption);
 
     if (!Number.isFinite(consumption) || consumption <= 0) {
-      setError('Maximum consumption must be greater than 0.');
+      setError('Hourly limit must be greater than 0 kWh.');
       return;
     }
 
@@ -122,7 +122,7 @@ export default function DeviceForm({ users, device = null, onCreated }) {
                 onChange={handleChange}
               />
 
-              <label htmlFor="device-consumption">Maximum Consumption</label>
+              <label htmlFor="device-consumption">Hourly Limit (kWh)</label>
               <input
                 id="device-consumption"
                 type="number"

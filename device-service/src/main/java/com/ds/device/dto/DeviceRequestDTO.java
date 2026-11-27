@@ -9,7 +9,7 @@ public record DeviceRequestDTO(
         String name,
         @Schema(description = "Device description")
         String description,
-        @Schema(description = "Maximum consumption configured for this device")
+        @Schema(description = "Maximum energy consumption per UTC hour, in kWh")
         Double maximumConsumption,
         @Schema(description = "Owner account ID. Use null to leave the device unassigned.")
         UUID userId

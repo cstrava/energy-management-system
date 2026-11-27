@@ -3,4 +3,9 @@
 !meter/**
 !monitoring-service/
 !monitoring-service/**
+!load-balancer/
+!load-balancer/**
+!support-service/
+!support-service/**
 **/__pycache__
+**/*.pyc
