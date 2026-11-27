@@ -1,19 +1,9 @@
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM python:3.12-slim
 
 WORKDIR /app
-
-COPY pom.xml .
-RUN mvn dependency:go-offline -B
-
-COPY src ./src
-RUN mvn clean package -DskipTests
-
-FROM eclipse-temurin:17-jre
-
-WORKDIR /app
-
-COPY --from=build /app/target/*.jar app.jar
-
-EXPOSE 8082
-
-ENTRYPOINT ["java", "-jar", "app.jar"]
+COPY meter/requirements.txt meter/requirements-web.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-web.txt bcrypt==5.0.0
+COPY meter/*.py ./
+COPY auth-service/*.py auth-service/*.sql ./
+ENV PYTHONUNBUFFERED=1
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8082"]

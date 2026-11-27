@@ -7,5 +7,17 @@
 !load-balancer/**
 !support-service/
 !support-service/**
+!auth-service/
+!auth-service/*.py
+!auth-service/*.sql
+!auth-service/Dockerfile
+!user-service/
+!user-service/*.py
+!user-service/*.sql
+!user-service/Dockerfile
+!device-service/
+!device-service/*.py
+!device-service/*.sql
+!device-service/Dockerfile
 **/__pycache__
 **/*.pyc

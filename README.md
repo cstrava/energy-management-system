@@ -2,7 +2,7 @@
 
 Distributed Systems, UTCN, Group 30242, Strava Cosmin Paul
 
-Administrators manage client accounts, smart meters and assignments. Clients can view their own meters and hourly energy consumption.
+All backend services and the smart meter simulator run on Python. The web interface uses React. Administrators manage client accounts, smart meters and assignments. Clients can view their own meters and hourly energy consumption.
 
 ## Run from WSL
 
@@ -23,6 +23,18 @@ docker compose ps
 ```
 
 Open the frontend at <http://localhost:5174>. Traefik exposes the HTTP API on port 8085 and its local dashboard at <http://localhost:8088/dashboard/>. RabbitMQ's local management UI is at <http://localhost:15672>. Run `docker compose down` to stop the project and retain named volumes.
+
+### Upgrade an installation using Java service images
+
+Keep the same Compose project name, JWT key and PostgreSQL credentials. Rebuild the application images in that project.
+
+```bash
+docker compose up -d --build
+```
+
+Auth, Users and Devices use the same PostgreSQL tables, UUIDs, BCrypt credentials, API paths and Swagger URLs as the Java services. The databases keep their current rows and the synchronization outbox retains pending events. Existing, unexpired JWTs work with the same signing key.
+
+The optional `LEGACY_USERS_DATABASE_URL` setting accepts a PostgreSQL connection string for the older schema that held plaintext passwords in `users.password`. Set it for the one-time credential import on Auth startup, then remove it. The settings are unnecessary for a normal Assignment 1 upgrade where credentials already live in `credentials_db`.
 
 ### Bootstrap a demo administrator
 
@@ -84,7 +96,7 @@ The local Swagger ports are 8090 for Users, 8091 for Devices and 8092 for Auth. 
 
 ## Assignment 3 demo
 
-The `feature/a3-realtime-swarm` branch adds customer support, live consumption alerts and load-balanced meter ingestion. The Assignment 2 demo works on both branches.
+The current stack includes customer support, live consumption alerts and load-balanced meter ingestion. The same stack runs the Assignment 2 demo.
 
 For a local Compose run, use `docker compose up -d --build`. When upgrading an existing Assignment 2 Compose deployment, stop its Monitoring consumer first with `docker compose stop monitoring-service`. Then start the new version under the same project name to retain its volumes and any measurements waiting in RabbitMQ.
 

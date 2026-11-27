@@ -38,16 +38,17 @@ services:
   user-service:
     image: ${EMS_IMAGE_PREFIX:-ems-local}/user-service:${EMS_IMAGE_TAG:-latest}
     build:
-      context: ./user-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: user-service/Dockerfile
     restart: on-failure
     depends_on:
       - user-db
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
-      SPRING_DATASOURCE_URL: jdbc:postgresql://user-db:5432/users_db
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: user-db
+      DB_NAME: users_db
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       APP_JWT_SECRET: ${JWT_SECRET}
     networks:
       - energy-network
@@ -61,17 +62,18 @@ services:
   device-service:
     image: ${EMS_IMAGE_PREFIX:-ems-local}/device-service:${EMS_IMAGE_TAG:-latest}
     build:
-      context: ./device-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: device-service/Dockerfile
     restart: on-failure
     depends_on:
       - device-db
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       USER_SERVICE_URL: http://user-service:8080
-      SPRING_DATASOURCE_URL: jdbc:postgresql://device-db:5432/devices_db
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: device-db
+      DB_NAME: devices_db
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       APP_JWT_SECRET: ${JWT_SECRET}
     networks:
       - energy-network
@@ -90,18 +92,20 @@ services:
   auth-service:
     image: ${EMS_IMAGE_PREFIX:-ems-local}/auth-service:${EMS_IMAGE_TAG:-latest}
     build:
-      context: ./auth-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: auth-service/Dockerfile
     restart: on-failure
     depends_on:
       - auth-db
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://auth-db:5432/credentials_db
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: auth-db
+      DB_NAME: credentials_db
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       APP_JWT_SECRET: ${JWT_SECRET}
       USER_SERVICE_URL: http://user-service:8080
       DEVICE_SERVICE_URL: http://device-service:8081
+      LEGACY_USERS_DATABASE_URL: ${LEGACY_USERS_DATABASE_URL:-}
     networks:
       - energy-network
     labels:
