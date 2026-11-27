@@ -2,7 +2,6 @@ services:
 
   user-db:
     image: postgres:17
-    container_name: user-db
     environment:
       POSTGRES_DB: users_db
       POSTGRES_USER: postgres
@@ -14,7 +13,6 @@ services:
 
   device-db:
     image: postgres:17
-    container_name: device-db
     environment:
       POSTGRES_DB: devices_db
       POSTGRES_USER: postgres
@@ -26,13 +24,12 @@ services:
 
   auth-db:
     image: postgres:17
-    container_name: auth-db
     environment:
       POSTGRES_DB: credentials_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5433:5432"
+      - "${AUTH_DB_PORT:-5433}:5432"
     volumes:
       - auth-db-data:/var/lib/postgresql/data
     networks:
@@ -42,10 +39,11 @@ services:
     build:
       context: ./user-service
       dockerfile: Dockerfile
-    container_name: user-service
+    restart: on-failure
     depends_on:
       - user-db
     environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       SPRING_DATASOURCE_URL: jdbc:postgresql://user-db:5432/users_db
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -63,10 +61,11 @@ services:
     build:
       context: ./device-service
       dockerfile: Dockerfile
-    container_name: device-service
+    restart: on-failure
     depends_on:
       - device-db
     environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       USER_SERVICE_URL: http://user-service:8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://device-db:5432/devices_db
       SPRING_DATASOURCE_USERNAME: postgres
@@ -90,7 +89,7 @@ services:
     build:
       context: ./auth-service
       dockerfile: Dockerfile
-    container_name: auth-service
+    restart: on-failure
     depends_on:
       - auth-db
     environment:
@@ -116,9 +115,54 @@ services:
       - "traefik.http.routers.auth.entrypoints=web"
       - "traefik.http.services.auth.loadbalancer.server.port=8082"
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ems}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ems}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - energy-network
+
+  monitoring-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: monitoring_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - monitoring-db-data:/var/lib/postgresql/data
+    networks:
+      - energy-network
+
+  monitoring-service:
+    build:
+      context: .
+      dockerfile: monitoring-service/Dockerfile
+    restart: on-failure
+    depends_on:
+      - monitoring-db
+      - rabbitmq
+    environment:
+      DATABASE_URL: "host=monitoring-db dbname=monitoring_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5"
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
+      APP_JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - energy-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.monitoring.rule=PathPrefix(`/monitoring/`)"
+      - "traefik.http.routers.monitoring.middlewares=reader-check"
+      - "traefik.http.routers.monitoring.entrypoints=web"
+      - "traefik.http.services.monitoring.loadbalancer.server.port=8080"
+
   reverse-proxy:
     image: traefik:v3.6
-    container_name: reverse-proxy
     command:
       - "--api.dashboard=true"
       - "--api.insecure=true"
@@ -126,8 +170,8 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.web.address=:80"
     ports:
-      - "8085:80"
-      - "8088:8080"
+      - "${GATEWAY_PORT:-8085}:80"
+      - "${TRAEFIK_PORT:-8088}:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
@@ -140,3 +184,5 @@ volumes:
   user-db-data:
   device-db-data:
   auth-db-data:
+  rabbitmq-data:
+  monitoring-db-data:

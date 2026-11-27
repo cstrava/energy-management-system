@@ -1,0 +1,6 @@
+**
+!meter/
+!meter/**
+!monitoring-service/
+!monitoring-service/**
+**/__pycache__

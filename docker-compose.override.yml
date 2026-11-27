@@ -4,9 +4,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: energy-frontend
     ports:
-      - "127.0.0.1:5174:80"
+      - "127.0.0.1:${FRONTEND_PORT:-5174}:80"
     depends_on:
       - reverse-proxy
     networks:
@@ -14,12 +13,12 @@ services:
 
   user-service:
     ports:
-      - "127.0.0.1:8090:8080"
+      - "127.0.0.1:${USER_SERVICE_PORT:-8090}:8080"
 
   device-service:
     ports:
-      - "127.0.0.1:8091:8081"
+      - "127.0.0.1:${DEVICE_SERVICE_PORT:-8091}:8081"
 
   auth-service:
     ports:
-      - "127.0.0.1:8092:8082"
+      - "127.0.0.1:${AUTH_SERVICE_PORT:-8092}:8082"

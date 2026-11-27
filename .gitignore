@@ -19,3 +19,5 @@ frontend/dist/
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
+__pycache__/
+.venv/
