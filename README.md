@@ -1,100 +1,83 @@
 # Energy Management System
 
-Distributed Systems · Assignment 1 · UTCN · Group 30242 · Strava Cosmin Paul
+Distributed Systems, UTCN, Group 30242, Strava Cosmin Paul
 
-An administrator manages client accounts, smart meters and device assignments. A client signs in to view the meters assigned to their account. Removing a client keeps their devices available for reassignment.
+Administrators manage client accounts, smart meters and assignments. Clients can view their own meters and hourly energy consumption.
 
-## Build and run
+## Run from WSL
 
-Start Docker Desktop with Linux containers and open PowerShell in the repository root. Docker Compose builds the Java 17 / Spring Boot services and the React frontend. It automatically loads both `docker-compose.yml` and `docker-compose.override.yml`. The override supplies the frontend and the local Swagger ports.
+Start Docker with the Compose plugin. From the repository root, keep any existing `.env` and named volumes. PostgreSQL and RabbitMQ retain their original credentials when reusing initialized volumes. For a fresh installation, create local credentials.
 
-**Existing installation.** Keep the existing root `.env` and database volumes. PostgreSQL uses the password set when its volume was first initialized.
-
-**Fresh installation.** If the root `.env` is missing, this PowerShell block creates it with a random PostgreSQL password and a separate Base64-encoded 32-byte JWT signing key. The file stays local.
-
-```powershell
-if (!(Test-Path .env)) {
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try {
-        $dbBytes = New-Object byte[] 32
-        $jwtBytes = New-Object byte[] 32
-        $rng.GetBytes($dbBytes)
-        $rng.GetBytes($jwtBytes)
-        @(
-            "POSTGRES_PASSWORD=$([Convert]::ToBase64String($dbBytes))"
-            "JWT_SECRET=$([Convert]::ToBase64String($jwtBytes))"
-        ) | Set-Content -Encoding ascii .env
-    } finally {
-        $rng.Dispose()
-    }
-}
-```
-
-```powershell
+```bash
+if [ ! -f .env ]; then
+  umask 077
+  {
+    printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+    printf 'JWT_SECRET=%s\n' "$(openssl rand -base64 32)"
+    printf 'RABBITMQ_USER=ems\nRABBITMQ_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+  } > .env
+fi
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps
 ```
 
-Open the [frontend login](http://localhost:5174/login) after the services finish starting. If a service fails to start, inspect its logs with `docker compose logs --tail=100 auth-service user-service device-service`. Stop the stack with `docker compose down`. This preserves the named database volumes.
+Open the frontend at <http://localhost:5174>. Traefik exposes the HTTP API on port 8085 and its local dashboard at <http://localhost:8088/dashboard/>. RabbitMQ's local management UI is at <http://localhost:15672>. Run `docker compose down` to stop the project and retain named volumes.
 
-### First administrator on empty databases
+### Bootstrap a demo administrator
 
-If the demo data is already present, sign in with the existing administrator account. On **empty databases**, public registration creates a CLIENT. To bootstrap a local demo administrator:
+Register an account in the UI. On fresh databases, obtain its `userId` from the response to `POST /auth/login` on port 8085, then run the following with that UUID. Each command should update one row. Sign in again for a new token.
 
-1. Register a new account through the frontend using a username and password of your choice. Sign in once through Swagger Auth using `POST /auth/login` and copy the returned `userId`.
-2. In PowerShell, run the following using the ID of that newly created account. Check that each update reports `UPDATE 1`.
+```bash
+read -r -p 'Demo administrator userId: ' admin_id
+docker compose exec -T user-db psql -U postgres -d users_db -v ON_ERROR_STOP=1 -c "UPDATE users SET role='ADMIN' WHERE id='$admin_id';"
+docker compose exec -T auth-db psql -U postgres -d credentials_db -v ON_ERROR_STOP=1 -c "UPDATE credentials SET role='ADMIN' WHERE user_id='$admin_id';"
+```
 
-   ```powershell
-   $id = [guid](Read-Host "New demo account userId")
-   docker compose exec -T user-db psql -U postgres -d users_db -v ON_ERROR_STOP=1 -c "UPDATE users SET role='ADMIN' WHERE id='$id';"
-   docker compose exec -T auth-db psql -U postgres -d credentials_db -v ON_ERROR_STOP=1 -c "UPDATE credentials SET role='ADMIN' WHERE user_id='$id';"
+## Assignment 2 demo
+
+1. As administrator, create a client and assign a new device to the client. Get its UUID via `GET /devices` using the administrator JWT, or from Device Swagger at <http://localhost:8091/swagger-ui/index.html>.
+2. In WSL, run the simulator with that UUID.
+
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install -r meter/requirements.txt
+   set -a
+   source .env
+   set +a
+   export RABBITMQ_URL="amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@localhost:${RABBITMQ_PORT:-5672}/%2F"
+   read -r -p 'Device UUID: ' device_id
+   start="$(date -u +%FT00:00:00+00:00)"
+   .venv/bin/python simulator/simulate.py "$device_id" --demo 18 --start "$start" --seed 42
+   docker compose logs --tail=25 monitoring-service
    ```
 
-3. Sign in again to obtain a new token with the ADMIN role. Additional accounts created via the UI receive the CLIENT role.
+3. Sign in as the assigned client. In **Daily Energy Consumption**, select the device and the UTC date used in the demo. Use **Refresh** to load newly processed readings. Repeating the same simulator command keeps the totals unchanged. A different client receives HTTP 403 for the same device's history endpoint.
 
-## Deployment
+Without `--demo`, the simulator submits one reading every 10 minutes. The timestamp is the ISO 8601 start of the interval, including a UTC offset. The simulator uses the Europe/Bucharest time of day to shape the load. Each `measurement_value` is the energy consumed during the following 10 minutes, in kWh. Monitoring normalizes timestamps to UTC, assigns the entire reading to its start hour, and retains the first reading for each device and timestamp. Inserting the raw row and accumulating the hour occur in one database transaction. The chart and calendar use UTC, with 24 one-hour buckets per date and zero for any hour without readings.
 
-![Deployment diagram of the Energy Management System](docs/deployment.svg)
+## Services and interfaces
 
-| Component | Responsibility | Local entry point |
-|---|---|---|
-| React and Nginx | Serve the UI and forward browser requests under `/api/` to Traefik | [Frontend](http://localhost:5174) |
-| Traefik | Route API requests and call Auth through ForwardAuth on protected routes | [API gateway](http://localhost:8085) · [Dashboard](http://localhost:8088/dashboard/) |
-| Auth Service | Register clients, check BCrypt passwords, issue signed JWTs and coordinate account changes | [Auth Swagger](http://localhost:8092/swagger-ui/index.html) |
-| User Service | Store user profiles and serve administrator queries | [Users Swagger](http://localhost:8090/swagger-ui/index.html) |
-| Device Service | Store devices, verify owner IDs with User Service and enforce ownership on reads | [Devices Swagger](http://localhost:8091/swagger-ui/index.html) |
+| Service | Responsibility |
+| --- | --- |
+| Auth | Credentials, signed JWTs and coordination of account operations |
+| Users | Profiles and the authoritative source of user synchronization events |
+| Devices | Smart meters, ownership, local user IDs and publishing device synchronization events |
+| RabbitMQ | Durable `measurements` queue and topic exchange `synchronization` |
+| Monitoring | Device projection, measurement ingestion and daily history from its own PostgreSQL database |
+| Traefik and Nginx | API routing, authorization middleware and the React frontend |
 
-Each service owns a PostgreSQL 17 database and a named volume. Auth uses `credentials_db`, Users uses `users_db`, and Devices uses `devices_db`. The services connect over the Compose network on database port 5432. The three database dumps for submission should come from the same demo state, with account, profile and owner UUIDs preserved across databases.
+Users and Devices record events in transactional outboxes, including existing rows during first startup. They publish persistent events after committing the source change. The durable `sync.devices` queue receives user events and `sync.monitoring` receives device events. Revision checks handle retries, reordering and tombstones. Auth owns credentials and writes profiles through User Service. Profile changes produce user events without copying credentials. Device Service confirms ownership with User Service on assignment, including the interval before a create event arrives. History checks current ownership through Device Service on every request, including when a transfer or deletion is still propagating. Removing a client unassigns their devices. Raw and hourly measurements remain associated with their device ID.
 
-## API routes
+The browser prefixes API paths with `/api`. Direct gateway paths are available on port 8085.
 
-Send API calls to `http://localhost:8085`. The browser uses the same routes under Nginx's `/api` prefix.
+| Route | Access |
+| --- | --- |
+| `POST /auth/login`, `POST /auth/register` | Public |
+| `POST /auth/admin/users`, `PUT /auth/admin/users/{id}`, `DELETE /auth/admin/users/{id}` | Administrator |
+| `GET /users`, `GET /users/{id}` | Administrator |
+| `GET /devices`, `GET /devices/{id}` | Administrator or owning client |
+| `POST /devices`, `PUT /devices/{id}`, `DELETE /devices/{id}` | Administrator |
+| `GET /monitoring/devices/{id}/daily?day=YYYY-MM-DD` | Owning client |
 
-| Method and path | Access and behavior |
-|---|---|
-| `POST /auth/register`, `POST /auth/login` | Public. Registration creates a CLIENT. Login returns a token, user ID and role. |
-| `POST /auth/admin/users` | ADMIN creates a client account and profile. |
-| `PUT /auth/admin/users/{id}`, `DELETE /auth/admin/users/{id}` | ADMIN edits or removes a client. Deletion unassigns their devices. |
-| `GET /users`, `GET /users/{id}` | ADMIN lists profiles or reads one by ID. |
-| `GET /devices` | ADMIN sees all devices and may filter by `userId`. CLIENT sees only devices owned by the JWT subject. |
-| `GET /devices/{id}` | ADMIN or the owning CLIENT can read the device. |
-| `POST /devices`, `PUT /devices/{id}` | ADMIN creates or edits a device. A null `userId` leaves it unassigned. An unknown owner returns 422. |
-| `DELETE /devices/{id}` | ADMIN deletes the device. Success returns 204. |
-
-Auth calls Users and Devices with a service token for internal profile and unassignment operations. Device Service uses the requesting administrator's bearer token to check a non-null owner against Users before saving an assignment.
-
-## Presentation walkthrough
-
-1. **Show the gateway boundary.** Run the command below. The gateway should return `401` when the request has no token.
-
-   ```powershell
-   curl.exe -s -o NUL -w "HTTP %{http_code}\n" http://localhost:8085/devices
-   ```
-
-2. **Compare roles in Swagger.** In Auth Swagger, open `POST /auth/login`, choose **Try it out**, enter the account credentials and execute. Copy the token value into **Authorize** in the target service's Swagger UI. Paste only the token. In Users Swagger, `GET /users` returns `200` for ADMIN and `403` for CLIENT. Use **Authorize → Logout** before switching accounts. Swagger calls the service directly on its local port. Use port 8085 to demonstrate Traefik.
-3. **Demonstrate ownership.** In the tested demo data, Andrei sees the apartment and kitchen meters. Reading Maria's device by ID returns `403`. Trying to delete a device as Andrei also returns `403`.
-4. **Demonstrate admin CRUD.** In the frontend, create a temporary client, edit its display name, create a device and assign it to that client. Change its maximum consumption and reload the page. Delete the client and verify the device appears as **Unassigned**, then remove the temporary device.
-5. **Test an invalid owner.** As ADMIN, create a device with a nonexistent owner UUID. Expect `422`. Repeat with `userId: null` and expect `200`. An update to the nonexistent owner also returns `422` and preserves the original assignment. Assigning the device to an existing client succeeds. Delete the test device and expect `204`.
-
-These workflows were tested manually on the local Compose deployment. The Docker image builds skip Maven tests. A successful image build alone does not exercise authentication, ownership or cross-service calls.
+The local Swagger ports are 8090 for Users, 8091 for Devices and 8092 for Auth. The monitoring service rejects malformed messages into `monitoring.invalid` and logs accepted readings and duplicates.

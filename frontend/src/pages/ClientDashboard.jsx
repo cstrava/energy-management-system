@@ -9,6 +9,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 
+import DailyConsumption from '../components/DailyConsumption';
 import { getDevices } from '../api/devices';
 import { logoutUser } from '../api/auth';
 
@@ -16,6 +17,7 @@ export default function ClientDashboard() {
   const navigate = useNavigate();
 
   const [devices, setDevices] = useState([]);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -26,9 +28,9 @@ export default function ClientDashboard() {
     setError('');
 
     try {
-      // Backend returns only devices belonging to the JWT user.
       const data = await getDevices();
       setDevices(data);
+      setRefreshKey(key => key + 1);
     } catch (err) {
       console.error('Failed to load devices:', err);
       setError('Could not load your devices.');
@@ -162,6 +164,7 @@ export default function ClientDashboard() {
             </div>
           </section>
         )}
+        <DailyConsumption devices={devices} refreshKey={refreshKey} />
       </main>
     </div>
   );
