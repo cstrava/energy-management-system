@@ -1,0 +1,158 @@
+name: CI and cloud deployment
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Test and verify Docker Swarm
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Run backend tests
+        run: |
+          python -m pip install -r meter/requirements-web.txt bcrypt==5.0.0 PyYAML==6.0.3 websockets==15.0.1
+          python -m unittest discover -s tests -v
+
+      - name: Build application images
+        run: docker compose --env-file .env.example build
+
+      - name: Validate the cloud stack and start a temporary Swarm
+        run: |
+          set -a
+          source .env.example
+          set +a
+          export EMS_PUBLIC_HOST=ems.example.com
+          docker compose config --quiet
+          python deploy/render-cloud-stack.py > "$RUNNER_TEMP/cloud.yml"
+          docker swarm init
+          docker stack config --compose-file "$RUNNER_TEMP/cloud.yml" >/dev/null
+          timeout 240 docker stack deploy --detach=false --resolve-image never --compose-file docker-stack.yml ems
+          test "$(docker stack services --filter name=ems_monitoring-service --format '{{.Replicas}}')" = '2/2'
+
+      - name: Check login, client access and WebSockets
+        run: python deploy/smoke.py http://127.0.0.1:5174 --exercise-client
+
+      - name: Collect Swarm diagnostics
+        if: failure()
+        run: |
+          docker stack services ems || true
+          docker stack ps --no-trunc ems || true
+
+      - name: Remove the temporary Swarm stack
+        if: always()
+        run: docker stack rm ems || true
+
+  publish:
+    name: Publish application images to GHCR
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build and publish images tagged with the Git commit
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export EMS_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export EMS_IMAGE_TAG="$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          compose=(docker compose --env-file .env.example)
+          buildable=$("${compose[@]}" config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key')
+          test -n "$buildable"
+          mapfile -t services <<< "$buildable"
+          "${compose[@]}" build "${services[@]}"
+          "${compose[@]}" push "${services[@]}"
+
+  deploy:
+    name: Deploy the release on the cloud VM
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ems-cloud-deployment
+      cancel-in-progress: false
+    env:
+      EMS_PUBLIC_HOST: ${{ vars.EMS_PUBLIC_HOST }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Render the cloud stack
+        run: |
+          python -m pip install PyYAML==6.0.3 websockets==15.0.1
+          mkdir -p "$RUNNER_TEMP/ems-release"
+          python deploy/render-cloud-stack.py > "$RUNNER_TEMP/ems-release/stack.yml"
+          cp deploy/deploy-swarm.sh "$RUNNER_TEMP/ems-release/"
+
+      - name: Deploy over SSH
+        env:
+          SWARM_SSH_HOST: ${{ vars.SWARM_SSH_HOST }}
+          SWARM_SSH_USER: ${{ vars.SWARM_SSH_USER }}
+          SWARM_SSH_PRIVATE_KEY: ${{ secrets.SWARM_SSH_PRIVATE_KEY }}
+          SWARM_SSH_KNOWN_HOSTS: ${{ secrets.SWARM_SSH_KNOWN_HOSTS }}
+        run: |
+          : "${SWARM_SSH_PRIVATE_KEY:?Add the SWARM_SSH_PRIVATE_KEY secret}"
+          : "${SWARM_SSH_KNOWN_HOSTS:?Add the SWARM_SSH_KNOWN_HOSTS secret}"
+          if [[ ! "$EMS_PUBLIC_HOST" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ||
+                ! "$SWARM_SSH_HOST" =~ ^[[:alnum:]][[:alnum:].:-]*$ ||
+                ! "$SWARM_SSH_USER" =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ]]; then
+            printf 'Set valid EMS_PUBLIC_HOST, SWARM_SSH_HOST and SWARM_SSH_USER repository variables.\n' >&2
+            exit 1
+          fi
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SWARM_SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SWARM_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          remote=$(cat <<'REMOTE'
+          set -eu
+          release=$(mktemp -d)
+          trap 'rm -rf -- "$release"' EXIT
+          tar -xf - -C "$release"
+          bash "$release/deploy-swarm.sh" "$release/stack.yml"
+          REMOTE
+          )
+          tar -C "$RUNNER_TEMP/ems-release" -cf - stack.yml deploy-swarm.sh |
+            ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+              -i "$ssh_dir/key" -l "$SWARM_SSH_USER" -- "$SWARM_SSH_HOST" \
+              "$remote '$prefix' '$GITHUB_SHA' '$EMS_PUBLIC_HOST'"
+
+      - name: Check the public HTTPS and WebSocket endpoints
+        run: python deploy/smoke.py "https://$EMS_PUBLIC_HOST" --wait-seconds 180

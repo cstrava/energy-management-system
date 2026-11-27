@@ -1,0 +1,26 @@
+services:
+  https-proxy:
+    image: caddy:2.10-alpine
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - ${EMS_PUBLIC_HOST}
+      - --to
+      - frontend:80
+    ports:
+      - '80:80'
+      - '443:443'
+    networks:
+      - energy-network
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    deploy:
+      placement:
+        constraints:
+          - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
+
+volumes:
+  caddy-data: null
+  caddy-config: null
