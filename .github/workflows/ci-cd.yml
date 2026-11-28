@@ -77,19 +77,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: docker/setup-buildx-action@v4
+
       - name: Build and publish images tagged with the Git commit
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -a
+          source .env.example
+          set +a
           export EMS_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export EMS_IMAGE_SEPARATOR=-
           export EMS_IMAGE_TAG="$GITHUB_SHA"
+          export COMPOSE_PROJECT_NAME=ems
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          compose=(docker compose --env-file .env.example)
-          buildable=$("${compose[@]}" config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key')
-          test -n "$buildable"
-          mapfile -t services <<< "$buildable"
-          "${compose[@]}" build "${services[@]}"
-          "${compose[@]}" push "${services[@]}"
+          docker buildx bake --file docker-compose.yml --file docker-compose.override.yml \
+            --set "*.labels.org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --set "*.labels.org.opencontainers.image.revision=$GITHUB_SHA" \
+            --push
 
   deploy:
     name: Deploy the release on the cloud VM
@@ -145,7 +150,7 @@ jobs:
           release=$(mktemp -d)
           trap 'rm -rf -- "$release"' EXIT
           tar -xf - -C "$release"
-          bash "$release/deploy-swarm.sh" "$release/stack.yml"
+          EMS_IMAGE_SEPARATOR=- bash "$release/deploy-swarm.sh" "$release/stack.yml"
           REMOTE
           )
           tar -C "$RUNNER_TEMP/ems-release" -cf - stack.yml deploy-swarm.sh |

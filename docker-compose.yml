@@ -36,7 +36,7 @@ services:
       - energy-network
 
   user-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/user-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}user-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: user-service/Dockerfile
@@ -60,7 +60,7 @@ services:
       - "traefik.http.services.users.loadbalancer.server.port=8080"
 
   device-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/device-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}device-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: device-service/Dockerfile
@@ -90,7 +90,7 @@ services:
       - "traefik.http.services.devices.loadbalancer.server.port=8081"
 
   auth-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/auth-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}auth-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: auth-service/Dockerfile
@@ -148,7 +148,7 @@ services:
       - energy-network
 
   monitoring-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}monitoring-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: monitoring-service/Dockerfile
@@ -172,7 +172,7 @@ services:
 
   monitoring-replica-2:
     pull_policy: never
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}monitoring-service:${EMS_IMAGE_TAG:-latest}
     restart: on-failure
     depends_on:
       - monitoring-service
@@ -185,7 +185,7 @@ services:
       - energy-network
 
   load-balancer:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/load-balancer:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}load-balancer:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: load-balancer/Dockerfile
@@ -210,7 +210,7 @@ services:
       - energy-network
 
   support-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/support-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}support-service:${EMS_IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: support-service/Dockerfile

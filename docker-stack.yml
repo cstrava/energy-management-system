@@ -52,7 +52,7 @@ services:
         constraints:
         - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
   user-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/user-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}user-service:${EMS_IMAGE_TAG:-latest}
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       DB_HOST: user-db
@@ -73,7 +73,7 @@ services:
         traefik.http.routers.users.entrypoints: web
         traefik.http.services.users.loadbalancer.server.port: '8080'
   device-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/device-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}device-service:${EMS_IMAGE_TAG:-latest}
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       USER_SERVICE_URL: http://user-service:8080
@@ -100,7 +100,7 @@ services:
         traefik.http.routers.devices.entrypoints: web
         traefik.http.services.devices.loadbalancer.server.port: '8081'
   auth-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/auth-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}auth-service:${EMS_IMAGE_TAG:-latest}
     environment:
       DB_HOST: auth-db
       DB_NAME: credentials_db
@@ -166,7 +166,7 @@ services:
         constraints:
         - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
   monitoring-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/monitoring-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}monitoring-service:${EMS_IMAGE_TAG:-latest}
     environment:
       DATABASE_URL: host=monitoring-db dbname=monitoring_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
@@ -186,7 +186,7 @@ services:
         traefik.http.services.monitoring.loadbalancer.server.port: '8080'
       replicas: 2
   load-balancer:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/load-balancer:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}load-balancer:${EMS_IMAGE_TAG:-latest}
     environment:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
       MONITORING_REPLICAS: '2'
@@ -215,7 +215,7 @@ services:
         constraints:
         - ${EMS_STORAGE_CONSTRAINT:-node.role == manager}
   support-service:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/support-service:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}support-service:${EMS_IMAGE_TAG:-latest}
     environment:
       DATABASE_URL: host=support-db dbname=support_db user=postgres password='${POSTGRES_PASSWORD}' connect_timeout=5
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@rabbitmq:5672/%2F
@@ -257,7 +257,7 @@ services:
         constraints:
         - node.role == manager
   frontend:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/frontend:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}frontend:${EMS_IMAGE_TAG:-latest}
     networks:
     - energy-network
     ports:

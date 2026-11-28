@@ -1,7 +1,7 @@
 
 services:
   frontend:
-    image: ${EMS_IMAGE_PREFIX:-ems-local}/frontend:${EMS_IMAGE_TAG:-latest}
+    image: ${EMS_IMAGE_PREFIX:-ems-local}${EMS_IMAGE_SEPARATOR:-/}frontend:${EMS_IMAGE_TAG:-latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile
