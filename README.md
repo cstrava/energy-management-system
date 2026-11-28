@@ -1,12 +1,21 @@
 # Energy Management System
 
-Distributed Systems, UTCN, Group 30242, Strava Cosmin Paul
+A web application for monitoring smart meter consumption. Clients can chart their hourly energy use, receive live alerts when a meter exceeds its limit, and contact support. Administrators manage accounts and meters and reply to clients from a support inbox.
 
-All backend services and the smart meter simulator run on Python. The web interface uses React. Administrators manage client accounts, smart meters and assignments. Clients can view their own meters and hourly energy consumption.
+The application uses React, Python with FastAPI, PostgreSQL, and RabbitMQ. It runs locally with Docker Compose and deploys to an Azure VM with Docker Swarm.
 
-## Run from WSL
+## Architecture
 
-Start Docker with the Compose plugin. From the repository root, keep any existing `.env` and named volumes. PostgreSQL and RabbitMQ retain their original credentials when reusing initialized volumes. For a fresh installation, create local credentials.
+![Cloud deployment diagram showing GitHub Actions, the container registry, and the application on Azure Docker Swarm](docs/deployment.svg)
+
+- The simulator publishes a reading for each 10-minute interval. The load balancer routes readings by device ID to one of two monitoring replicas, each with its own RabbitMQ ingest queue.
+- Monitoring inserts raw readings and updates hourly totals in one PostgreSQL transaction. Redelivering the same device ID and timestamp leaves the total unchanged. The chart uses 24 hourly buckets in UTC, measured in kWh.
+- User and device changes use transactional outboxes and RabbitMQ to synchronize local records. Monitoring checks current ownership when serving daily histories. An alert goes to the device owner while their WebSocket session is active.
+- Support opens a JWT-authenticated WebSocket for chat and alerts. It answers common questions with rules and can send unmatched questions to Gemini when a key is configured.
+
+## Run locally
+
+You need Docker Engine or Docker Desktop with Docker Compose. Bash and OpenSSL are used below to generate local credentials.
 
 ```bash
 if [ ! -f .env ]; then
@@ -17,126 +26,71 @@ if [ ! -f .env ]; then
     printf 'RABBITMQ_USER=ems\nRABBITMQ_PASSWORD=%s\n' "$(openssl rand -hex 24)"
   } > .env
 fi
-docker compose config --quiet
+
 docker compose up -d --build
 docker compose ps
 ```
 
-Open the frontend at <http://localhost:5174>. Traefik exposes the HTTP API on port 8085 and its local dashboard at <http://localhost:8088/dashboard/>. RabbitMQ's local management UI is at <http://localhost:15672>. Run `docker compose down` to stop the project and retain named volumes.
+Open [the web application](http://localhost:5174). The local gateway is on port 8085, and the [RabbitMQ management UI](http://localhost:15672) uses `RABBITMQ_USER` and `RABBITMQ_PASSWORD` from `.env`. Local Swagger interfaces are available for [Auth](http://localhost:8092/swagger-ui/index.html), [Users](http://localhost:8090/swagger-ui/index.html), and [Devices](http://localhost:8091/swagger-ui/index.html).
 
-### Upgrade an installation using Java service images
+Stop the stack with `docker compose down`. Keep the same `.env` when reusing initialized database and broker volumes.
 
-Keep the same Compose project name, JWT key and PostgreSQL credentials. Rebuild the application images in that project.
+## Try the application
+
+**Create an administrator.** Register a new account in the UI. Get its `userId` from the response to `POST /auth/login` in the [Auth API docs](http://localhost:8092/swagger-ui/index.html). Grant that account the admin role in the two local databases, then sign in again to get a new token.
 
 ```bash
-docker compose up -d --build
+read -r -p 'Administrator user ID: ' admin_id
+
+docker compose exec -T user-db psql -U postgres -d users_db \
+  -v ON_ERROR_STOP=1 -v account_id="$admin_id" <<'SQL'
+UPDATE users SET role = 'ADMIN' WHERE id = :'account_id'::uuid;
+SQL
+
+docker compose exec -T auth-db psql -U postgres -d credentials_db \
+  -v ON_ERROR_STOP=1 -v account_id="$admin_id" <<'SQL'
+UPDATE credentials SET role = 'ADMIN' WHERE user_id = :'account_id'::uuid;
+SQL
 ```
 
-Auth, Users and Devices use the same PostgreSQL tables, UUIDs, BCrypt credentials, API paths and Swagger URLs as the Java services. The databases keep their current rows and the synchronization outbox retains pending events. Existing, unexpired JWTs work with the same signing key.
-
-The optional `LEGACY_USERS_DATABASE_URL` setting accepts a PostgreSQL connection string for the older schema that held plaintext passwords in `users.password`. Set it for the one-time credential import on Auth startup, then remove it. The settings are unnecessary for a normal Assignment 1 upgrade where credentials already live in `credentials_db`.
-
-### Bootstrap a demo administrator
-
-Register an account in the UI. On fresh databases, obtain its `userId` from the response to `POST /auth/login` on port 8085, then run the following with that UUID. Each command should update one row. Sign in again for a new token.
+**Simulate a meter.** As the administrator, create a client, assign a device, and copy its UUID from `GET /devices` in the [Devices API docs](http://localhost:8091/swagger-ui/index.html). With Python 3.12 available, run the simulator from the repository root.
 
 ```bash
-read -r -p 'Demo administrator userId: ' admin_id
-docker compose exec -T user-db psql -U postgres -d users_db -v ON_ERROR_STOP=1 -c "UPDATE users SET role='ADMIN' WHERE id='$admin_id';"
-docker compose exec -T auth-db psql -U postgres -d credentials_db -v ON_ERROR_STOP=1 -c "UPDATE credentials SET role='ADMIN' WHERE user_id='$admin_id';"
-```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r meter/requirements.txt
 
-## Assignment 2 demo
-
-1. As administrator, create a client and assign a new device to the client. Get its UUID via `GET /devices` using the administrator JWT, or from Device Swagger at <http://localhost:8091/swagger-ui/index.html>.
-2. In WSL, run the simulator with that UUID.
-
-   ```bash
-   python3 -m venv .venv
-   .venv/bin/pip install -r meter/requirements.txt
-   set -a
-   source .env
-   set +a
-   export RABBITMQ_URL="amqp://${RABBITMQ_USER:-ems}:${RABBITMQ_PASSWORD:-ems}@localhost:${RABBITMQ_PORT:-5672}/%2F"
-   read -r -p 'Device UUID: ' device_id
-   start="$(date -u +%FT00:00:00+00:00)"
-   .venv/bin/python simulator/simulate.py "$device_id" --demo 18 --start "$start" --seed 42
-   docker compose logs --tail=25 monitoring-service
-   ```
-
-3. Sign in as the assigned client. In **Daily Energy Consumption**, select the device and the UTC date used in the demo. Use **Refresh** to load newly processed readings. Repeating the same simulator command keeps the totals unchanged. A different client receives HTTP 403 for the same device's history endpoint.
-
-Without `--demo`, the simulator submits one reading every 10 minutes. The timestamp is the ISO 8601 start of the interval, including a UTC offset. The simulator uses the Europe/Bucharest time of day to shape the load. Each `measurement_value` is the energy consumed during the following 10 minutes, in kWh. Monitoring normalizes timestamps to UTC, assigns the entire reading to its start hour, and retains the first reading for each device and timestamp. Inserting the raw row and accumulating the hour occur in one database transaction. The chart and calendar use UTC, with 24 one-hour buckets per date and zero for any hour without readings.
-
-## Services and interfaces
-
-| Service | Responsibility |
-| --- | --- |
-| Auth | Credentials, signed JWTs and coordination of account operations |
-| Users | Profiles and the authoritative source of user synchronization events |
-| Devices | Smart meters, ownership, local user IDs and publishing device synchronization events |
-| RabbitMQ | Durable `measurements` queue and topic exchange `synchronization` |
-| Monitoring | Device projection, measurement ingestion and daily history from its own PostgreSQL database |
-| Traefik and Nginx | API routing, authorization middleware and the React frontend |
-
-Users and Devices record events in transactional outboxes, including existing rows during first startup. They publish persistent events after committing the source change. The durable `sync.devices` queue receives user events and `sync.monitoring` receives device events. Revision checks handle retries, reordering and tombstones. Auth owns credentials and writes profiles through User Service. Profile changes produce user events without copying credentials. Device Service confirms ownership with User Service on assignment, including the interval before a create event arrives. History checks current ownership through Device Service on every request, including when a transfer or deletion is still propagating. Removing a client unassigns their devices. Raw and hourly measurements remain associated with their device ID.
-
-The browser prefixes API paths with `/api`. Direct gateway paths are available on port 8085.
-
-| Route | Access |
-| --- | --- |
-| `POST /auth/login`, `POST /auth/register` | Public |
-| `POST /auth/admin/users`, `PUT /auth/admin/users/{id}`, `DELETE /auth/admin/users/{id}` | Administrator |
-| `GET /users`, `GET /users/{id}` | Administrator |
-| `GET /devices`, `GET /devices/{id}` | Administrator or owning client |
-| `POST /devices`, `PUT /devices/{id}`, `DELETE /devices/{id}` | Administrator |
-| `GET /monitoring/devices/{id}/daily?day=YYYY-MM-DD` | Owning client |
-
-The local Swagger ports are 8090 for Users, 8091 for Devices and 8092 for Auth. The monitoring service rejects malformed messages into `monitoring.invalid` and logs accepted readings and duplicates.
-
-## Assignment 3 demo
-
-The current stack includes customer support, live consumption alerts and load-balanced meter ingestion. The same stack runs the Assignment 2 demo.
-
-For a local Compose run, use `docker compose up -d --build`. When upgrading an existing Assignment 2 Compose deployment, stop its Monitoring consumer first with `docker compose stop monitoring-service`. Then start the new version under the same project name to retain its volumes and any measurements waiting in RabbitMQ.
-
-1. Sign in as a client and an administrator in separate browser profiles. Send a message from **Customer Support**, then select the client's username and ID in **Support Inbox** and reply. Only the assigned conversation receives the reply. Both roles can retrieve the latest 100 messages when rejoining a conversation.
-2. Send “How do I view the chart?” to match a support rule. Send an unmatched question, such as “Could rain interfere with a smart meter?” to exercise the Gemini fallback. With no key or a failed provider request, the client sees an automated availability message and the administrator still receives the original message.
-3. Set a demo device's **Hourly Limit (kWh)** to 0.01. With its client online, run the Assignment 2 simulator command for a UTC hour with no existing readings and select the same date in the chart. The limit alert appears as soon as the hourly total strictly exceeds 0.01 kWh. Run the same command again to check that the alert and chart total are unchanged.
-4. Simulate several distinct device IDs. In Compose, inspect `docker compose logs --tail=50 load-balancer monitoring-service monitoring-replica-2`. In Swarm, inspect `docker service logs "$EMS_STACK_NAME"_load-balancer` and `docker service logs "$EMS_STACK_NAME"_monitoring-service`. Log entries name the selected queue and the consuming replica.
-
-The Assignment 1 `maximumConsumption` field stored a number without a declared unit. It now represents the energy limit for one UTC hour, in kWh. Existing values keep their numerical value. Monitoring stores at most one alert per device and UTC hour, in the same transaction as the reading and aggregate. It publishes the alert from a persistent outbox and uses the current device assignment to check the recipient before WebSocket delivery. Alerts are live while the owner is connected.
-
-Only Load Balancer reads the durable `measurements` queue. SHA-256 of the device UUID selects a stable slot, 1 or 2. Load Balancer publishes to `measurements.ingest.1` or `measurements.ingest.2` with RabbitMQ publisher confirms before acknowledging the original delivery. Both Monitoring tasks share the same PostgreSQL database. In Swarm each task uses its stable `Task.Slot` for the queue name. To change the replica count, update both the Swarm replica count and `MONITORING_REPLICAS`, and drain ingest queues that will be retired before scaling down.
-
-### Gemini configuration
-
-Set `GEMINI_API_KEY` in the local `.env` and recreate Support Service. `GEMINI_MODEL` selects the model and `GEMINI_BASE_URL` defaults to `https://generativelanguage.googleapis.com`. Only Support Service receives the key. It sends the unmatched message text to Gemini, without the account ID or conversation history. [Gemini generateContent API](https://ai.google.dev/api/generate-content)
-
-```bash
-docker compose up -d --no-deps --force-recreate support-service
-```
-
-### Deploy to Docker Swarm
-
-On a single Docker Engine, initialize Swarm once with `docker swarm init` if it is inactive. Use the same `.env` format as Compose and pick free published ports if Compose is still running.
-
-```bash
 set -a
 source .env
 set +a
-export EMS_STACK_NAME=ems
-export EMS_IMAGE_PREFIX=ems-local
-export EMS_IMAGE_TAG=latest
-export GATEWAY_PORT=8085 FRONTEND_PORT=5174 RABBITMQ_PORT=5672
 
-docker compose build
-docker stack config --compose-file docker-stack.yml >/dev/null
-docker stack deploy --resolve-image never --compose-file docker-stack.yml "$EMS_STACK_NAME"
-docker stack services "$EMS_STACK_NAME"
-docker service ps "$EMS_STACK_NAME"_monitoring-service
+export RABBITMQ_URL="amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@localhost:${RABBITMQ_PORT:-5672}/%2F"
+read -r -p 'Device UUID: ' device_id
+.venv/bin/python simulator/simulate.py "$device_id" \
+  --demo 18 --start "$(date -u +%FT00:00:00+00:00)" --seed 42
 ```
 
-Open the frontend at `http://127.0.0.1:5174` for the default local ports. Traefik routes both HTTP and WebSocket upgrades. The simulator uses the Swarm node address and `RABBITMQ_PORT`. Swarm's ingress publishes ports on all participating nodes, so restrict these ports to your demo network. PostgreSQL ports stay on the overlay network. For the first administrator on fresh Swarm volumes, use the same SQL as in the Compose instructions. Run it with `docker exec -i <database-task-container> psql ...` on the node hosting the database task.
+Sign in as the client and select the device and today's UTC date to see three hours of readings. To test a live alert, set a device limit of `0.01` kWh and simulate an hour that has no readings while the client is connected. Open the client chat and the admin inbox in separate browser sessions to test replies in both directions. For the optional Gemini fallback, set `GEMINI_API_KEY` in `.env` and run `docker compose up -d --force-recreate support-service`.
 
-For a multi-node deployment, use a registry reachable by every node and set `EMS_IMAGE_PREFIX` to that registry and namespace. Build with `docker compose build` and publish the application images with `docker compose push`, then deploy with `--with-registry-auth` for a private registry. You can also distribute the exact image tags to every node with `docker image save` and `docker image load`, then keep `--resolve-image never`. Keep local database and RabbitMQ volumes on one chosen storage node. Label that node and export `EMS_STORAGE_CONSTRAINT='node.labels.ems.storage == true'` before deployment. The default placement works on a single manager. `docker stack rm "$EMS_STACK_NAME"` removes services and retains named volumes. [Docker stack deployment](https://docs.docker.com/engine/swarm/stack-deploy/)
+## Cloud deployment
+
+The [GitHub Actions workflow](.github/workflows/ci-cd.yml) runs backend tests, builds seven application images, and checks login and WebSockets in a temporary Swarm. A tag matching `v*` also publishes the images to GitHub Container Registry with the commit SHA as the image tag. The workflow deploys those images over SSH and checks the public HTTPS and WebSocket endpoints. Caddy handles HTTPS, while RabbitMQ and the databases stay on the private overlay network.
+
+1. Provision an Ubuntu VM with Docker Swarm. The [Azure provisioning script](deploy/provision-azure.sh) accepts an Azure subscription ID, a DNS label, and an SSH public key. Set `AZURE_LOCATION` to a region available to your subscription before running it. The VM initializes its application configuration in `~/.config/ems/cloud.env`.
+2. Authorize a dedicated SSH key for the deployment account and add the settings below to the GitHub repository. For private container images, authenticate Docker to `ghcr.io` on the VM as the deployment user with a token that has `read:packages` and access to the packages.
+3. Push a release tag from the desired commit. Follow the **verify**, **publish**, and **deploy** jobs and use `docker stack services ems` on the manager to see the running services.
+
+| GitHub setting | Value |
+| --- | --- |
+| Variable `EMS_PUBLIC_HOST` | Public DNS hostname used by Caddy and the smoke check |
+| Variable `SWARM_SSH_HOST` | SSH hostname of the Swarm manager |
+| Variable `SWARM_SSH_USER` | Deploy account on the VM |
+| Secret `SWARM_SSH_PRIVATE_KEY` | Private key for the deploy account |
+| Secret `SWARM_SSH_KNOWN_HOSTS` | Verified host key entry for the manager |
+
+## Tests
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r meter/requirements-web.txt bcrypt==5.0.0
+.venv/bin/python -m unittest discover -s tests -v
+```
