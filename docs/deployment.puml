@@ -1,0 +1,89 @@
+@startuml
+title Energy Management System\n<size:15>Docker Compose deployment and default TCP ports</size>
+
+top to bottom direction
+skinparam backgroundColor #F8FAFC
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+skinparam defaultFontColor #172B46
+skinparam titleFontSize 25
+skinparam titleFontColor #142A46
+skinparam shadowing false
+skinparam ArrowColor #607990
+skinparam ArrowFontColor #344D66
+skinparam ArrowFontSize 11
+skinparam NodeBorderColor #92AFC9
+skinparam ComponentBorderColor #A7BDD1
+skinparam DatabaseBorderColor #A7BDD1
+skinparam QueueBorderColor #C6A46A
+skinparam NoteBorderColor #BCCDDD
+skinparam NoteBackgroundColor #EEF4F9
+skinparam PackageBorderColor #C6D7E7
+skinparam PackageFontColor #284F77
+skinparam nodesep 23
+skinparam ranksep 29
+
+actor "Browser" as browser
+artifact "Smart meter simulator\nPython on WSL" as simulator #FFF4DD
+
+node "Docker Compose host" as host #FFFFFF {
+  frame "energy-network  |  Docker bridge" #F5F9FF {
+    component "<b>frontend</b>\nReact and Nginx\n127.0.0.1:5174 → 80" as frontend #E8F8F1
+    component "<b>reverse-proxy</b>\nTraefik\n0.0.0.0:8085 → 80   API\n0.0.0.0:8088 → 8080   dashboard" as gateway #E8F8F1
+
+    together {
+      component "<b>auth-service</b>\n127.0.0.1:8092 → 8082" as auth #EAF2FE
+      component "<b>user-service</b>\n127.0.0.1:8090 → 8080" as users #EAF2FE
+      component "<b>device-service</b>\n127.0.0.1:8091 → 8081" as devices #EAF2FE
+      component "<b>monitoring-service</b>\nReplica 1 · 8080 internal" as monitoring #EAF2FE
+      component "<b>support-service</b>\n8080 internal · WebSocket" as support #EAF2FE
+    }
+
+    together {
+      database "<b>auth-db</b>\nPostgreSQL · credentials_db\n0.0.0.0:5433 → 5432" as authdb #F0F4FA
+      database "<b>user-db</b>\nPostgreSQL · users_db\n5432 internal" as userdb #F0F4FA
+      database "<b>device-db</b>\nPostgreSQL · devices_db\n5432 internal" as devicedb #F0F4FA
+      database "<b>monitoring-db</b>\nPostgreSQL · monitoring_db\n5432 internal · shared" as monitoringdb #F0F4FA
+      database "<b>support-db</b>\nPostgreSQL · support_db\n5432 internal" as supportdb #F0F4FA
+    }
+
+    queue "<b>rabbitmq</b>\n127.0.0.1:5672 → 5672   AMQP\n127.0.0.1:15672 → 15672   management" as rabbit #FFF4DD
+    component "<b>load-balancer</b>\nAMQP worker · outbound 5672" as balancer #FFF4DD
+    component "<b>monitoring-replica-2</b>\nReplica 2 · 8080 internal" as monitoring2 #EAF2FE
+  }
+}
+
+browser -down-> frontend : HTTP / WebSocket
+frontend -down-> gateway : /api · 80
+gateway -down-> auth : 8082
+gateway -down-> users : 8080
+gateway -down-> devices : 8081
+gateway -down-> monitoring : 8080
+gateway -down-> support : 8080
+
+auth -[hidden]right-> users
+users -[hidden]right-> devices
+devices -[hidden]right-> monitoring
+monitoring -[hidden]right-> support
+
+auth -down-> authdb
+users -down-> userdb
+devices -down-> devicedb
+monitoring -down-> monitoringdb
+support -down-> supportdb
+
+simulator -down-> rabbit : 127.0.0.1:5672
+rabbit <-right-> balancer : measurements\nand ingest queues
+rabbit ..> monitoring : ingest.1
+rabbit ..> monitoring2 : ingest.2
+monitoring2 --> monitoringdb
+rabbit ..> support : consumption alerts
+
+legend bottom
+|= Port notation |= Deployment notes |
+| <color:#284F77>bind address:host → container</color> | Published TCP port with the default Compose IPv4 binding |
+| <color:#284F77>internal</color> | Container listener reachable on energy-network |
+| **Azure Swarm** | Caddy publishes 80 and 443. Application services, RabbitMQ, and PostgreSQL use the overlay network. |
+| **Cloud release** | GitHub Actions publishes images to GHCR and updates the Swarm manager over SSH on TCP 22. |
+endlegend
+@enduml

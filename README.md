@@ -6,7 +6,9 @@ The application uses React, Python with FastAPI, PostgreSQL, and RabbitMQ. It ru
 
 ## Architecture
 
-![Cloud deployment diagram showing GitHub Actions, the container registry, and the application on Azure Docker Swarm](docs/deployment.svg)
+![Deployment diagram showing the Docker Compose services, host port mappings, and Azure ingress](docs/deployment.svg)
+
+[PlantUML source](docs/deployment.puml)
 
 - The simulator publishes a reading for each 10-minute interval. The load balancer routes readings by device ID to one of two monitoring replicas, each with its own RabbitMQ ingest queue.
 - Monitoring inserts raw readings and updates hourly totals in one PostgreSQL transaction. Redelivering the same device ID and timestamp leaves the total unchanged. The chart uses 24 hourly buckets in UTC, measured in kWh.
