@@ -48,7 +48,7 @@ jobs:
           docker swarm init
           docker stack config --compose-file "$RUNNER_TEMP/cloud.yml" >/dev/null
           timeout 240 docker stack deploy --detach=false --resolve-image never --compose-file docker-stack.yml ems
-          test "$(docker stack services --filter name=ems_monitoring-service --format '{{.Replicas}}')" = '2/2'
+          test "$(docker stack services --filter name=ems_monitoring-service --format '{{.Replicas}}' ems)" = '2/2'
 
       - name: Check login, client access and WebSockets
         run: python deploy/smoke.py http://127.0.0.1:5174 --exercise-client

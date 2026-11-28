@@ -52,4 +52,4 @@ if ! timeout 240 docker stack deploy --detach=false --with-registry-auth --compo
 fi
 
 docker stack services "$EMS_STACK_NAME"
-test "$(docker stack services --filter name="${EMS_STACK_NAME}_monitoring-service" --format '{{.Replicas}}')" = '2/2'
+test "$(docker stack services --filter name="${EMS_STACK_NAME}_monitoring-service" --format '{{.Replicas}}' "$EMS_STACK_NAME")" = '2/2'
