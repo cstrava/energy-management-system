@@ -21,3 +21,5 @@ frontend/.env.*
 !frontend/.env.example
 __pycache__/
 .venv/
+
+/database-dumps/
